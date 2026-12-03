@@ -13,13 +13,15 @@ use crate::{
     jwt::{Alg, Verification},
 };
 
-const HEADER_COLOR: Color = Color::Rgb(0xfb, 0x01, 0x5b);
-const PAYLOAD_COLOR: Color = Color::Rgb(0xd6, 0x3a, 0xff);
-const SIGNATURE_COLOR: Color = Color::Rgb(0x00, 0xb9, 0xf1);
+/// Titles, focused borders, scrollbars and buttons look the same in every pane.
+const PANE_COLOR: Color = Color::White;
+
+/// The encoded token, all three parts alike (red is reserved for errors).
+const TOKEN_COLOR: Color = Color::Rgb(0x00, 0xb9, 0xf1);
 
 /// Draws a scrollbar over the right border of `pane` when the editor's text
 /// does not fit (scroll: auto). The border itself serves as the track.
-fn draw_scrollbar(frame: &mut Frame, pane: Rect, editor: &Editor, color: Color) {
+fn draw_scrollbar(frame: &mut Frame, pane: Rect, editor: &Editor) {
     let Some(mut state) = editor.scrollbar() else {
         return;
     };
@@ -28,16 +30,16 @@ fn draw_scrollbar(frame: &mut Frame, pane: Rect, editor: &Editor, color: Color) 
         .end_symbol(None)
         .track_symbol(None)
         .thumb_symbol("█")
-        .thumb_style(Style::new().fg(color));
+        .thumb_style(Style::new().fg(PANE_COLOR));
     frame.render_stateful_widget(bar, pane.inner(Margin::new(0, 1)), &mut state);
 }
 
-fn block(title: &str, color: Color, focused: bool, error: Option<&str>) -> Block<'static> {
+fn block(title: &str, focused: bool, error: Option<&str>) -> Block<'static> {
     let mut title_spans = vec![Span::styled(
         format!(" {title} "),
-        Style::new().fg(color).add_modifier(Modifier::BOLD),
+        Style::new().fg(PANE_COLOR).add_modifier(Modifier::BOLD),
     )];
-    let mut border = Style::new().fg(if focused { color } else { Color::DarkGray });
+    let mut border = Style::new().fg(if focused { PANE_COLOR } else { Color::DarkGray });
     if let Some(e) = error {
         title_spans.push(Span::styled(format!("✗ {e} "), Style::new().fg(Color::Red)));
         border = Style::new().fg(Color::Red);
@@ -51,25 +53,6 @@ fn block(title: &str, color: Color, focused: bool, error: Option<&str>) -> Block
         })
         .border_style(border)
         .title(Line::from(title_spans))
-}
-
-/// One style per character: header, payload and signature get their own colors.
-fn token_styles(token: &str) -> Vec<Style> {
-    let mut part = 0;
-    token
-        .chars()
-        .map(|c| {
-            if c == '.' {
-                part += 1;
-                return Style::new().fg(Color::White);
-            }
-            Style::new().fg(match part {
-                0 => HEADER_COLOR,
-                1 => PAYLOAD_COLOR,
-                _ => SIGNATURE_COLOR,
-            })
-        })
-        .collect()
 }
 
 /// Per-line, per-character styles for lightweight JSON highlighting.
@@ -161,7 +144,7 @@ fn draw_claims(frame: &mut Frame, app: &mut App, area: Rect, now: i64) {
     } else {
         "Time Claims (UTC)"
     };
-    let b = block(title, Color::Gray, focused, None);
+    let b = block(title, focused, None);
     let inner = b.inner(area);
     frame.render_widget(b, area);
     app.claim_rows.clear();
@@ -230,7 +213,7 @@ fn draw_claims(frame: &mut Frame, app: &mut App, area: Rect, now: i64) {
         frame.render_widget(
             Paragraph::new("Now")
                 .alignment(ratatui::layout::Alignment::Center)
-                .style(Style::new().fg(Color::Black).bg(SIGNATURE_COLOR)),
+                .style(Style::new().fg(Color::Black).bg(PANE_COLOR)),
             now_a,
         );
         app.claim_rows.push(ClaimRow { row, now: now_a });
@@ -316,12 +299,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     let focus = app.focus;
 
-    let b = block(
-        "JSON Web Token (JWT)",
-        Color::White,
-        focus == Focus::Token,
-        None,
-    );
+    let b = block("JSON Web Token (JWT)", focus == Focus::Token, None);
     let inner = b.inner(token_area);
     frame.render_widget(b, token_area);
     app.pane_areas = vec![
@@ -350,12 +328,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             .add_modifier(Modifier::BOLD),
     );
 
-    let styles = token_styles(&app.token.text());
     app.token
-        .render(frame, inner, focus == Focus::Token, &|_, c| {
-            styles.get(c).copied().unwrap_or_default()
+        .render(frame, inner, focus == Focus::Token, &|_, _| {
+            Style::new().fg(TOKEN_COLOR)
         });
-    draw_scrollbar(frame, token_area, &app.token, Color::White);
+    draw_scrollbar(frame, token_area, &app.token);
 
     draw_claims(frame, app, claims_area, claims::now());
 
@@ -365,7 +342,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     } else {
         "Public Key (PEM, JWK or JWKS)"
     };
-    let b = block(title, SIGNATURE_COLOR, focus == Focus::Secret, None);
+    let b = block(title, focus == Focus::Secret, None);
     let inner = b.inner(secret_area);
     frame.render_widget(b, secret_area);
     app.base64_button = if hmac {
@@ -374,29 +351,24 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         } else {
             " [ ] base64 "
         };
-        border_button(frame, secret_area, label, Style::new().fg(SIGNATURE_COLOR))
+        border_button(frame, secret_area, label, Style::new().fg(PANE_COLOR))
     } else {
         Rect::default()
     };
     app.secret
         .render(frame, inner, focus == Focus::Secret, &|_, _| Style::new());
-    draw_scrollbar(frame, secret_area, &app.secret, SIGNATURE_COLOR);
+    draw_scrollbar(frame, secret_area, &app.secret);
 
-    for (editor_focus, area, title, color) in [
-        (
-            Focus::Header,
-            header_area,
-            "Header: Algorithm & Token Type",
-            HEADER_COLOR,
-        ),
-        (Focus::Payload, payload_area, "Payload: Data", PAYLOAD_COLOR),
+    for (editor_focus, area, title) in [
+        (Focus::Header, header_area, "Header: Algorithm & Token Type"),
+        (Focus::Payload, payload_area, "Payload: Data"),
     ] {
         let (editor, error) = if editor_focus == Focus::Header {
             (&mut app.header, app.header_error.as_deref())
         } else {
             (&mut app.payload, app.payload_error.as_deref())
         };
-        let b = block(title, color, focus == editor_focus, error);
+        let b = block(title, focus == editor_focus, error);
         let inner = b.inner(area);
         frame.render_widget(b, area);
         let styles = json_styles(&editor.text());
@@ -407,11 +379,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 .copied()
                 .unwrap_or_default()
         });
-        draw_scrollbar(frame, area, editor, color);
+        draw_scrollbar(frame, area, editor);
     }
 
     // Formula, then the verification result, both without inner borders.
-    let b = block("Verify Signature", SIGNATURE_COLOR, false, None);
+    let b = block("Verify Signature", false, None);
     let inner = b.inner(verify_area);
     frame.render_widget(b, verify_area);
     frame.render_widget(verify, inner);
