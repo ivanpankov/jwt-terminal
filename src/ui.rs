@@ -254,13 +254,42 @@ fn button_at(frame: &mut Frame, area: Rect, y: u16, label: &str, style: Style) -
     rect
 }
 
+const HINTS: [&str; 7] = [
+    "Click/Tab: pane",
+    "Ctrl+Y: copy",
+    "Ctrl+S: save",
+    "Ctrl+B: base64 secret",
+    "Ctrl+Z/R: undo/redo",
+    "Ctrl+U: clear to line start",
+    "Ctrl+Q: quit",
+];
+
+/// The key hints packed into as few lines of `width` columns as possible,
+/// breaking only between hints.
+fn hint_lines(width: u16) -> Vec<Line<'static>> {
+    let mut lines: Vec<String> = Vec::new();
+    for hint in HINTS {
+        match lines.last_mut() {
+            Some(line) if line.chars().count() + 3 + hint.len() <= usize::from(width) => {
+                line.push_str(" │ ");
+                line.push_str(hint);
+            }
+            _ => lines.push(format!(" {hint}")),
+        }
+    }
+    lines.into_iter().map(Line::from).collect()
+}
+
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let alg = serde_json::from_str(&app.header.text())
         .ok()
         .and_then(|h| Alg::from_header(&h).ok());
 
-    let [body, footer] =
-        Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());
+    // The footer grows to a second line when the hints do not fit in one.
+    let hints = hint_lines(frame.area().width);
+    let footer_height = u16::try_from(hints.len()).unwrap_or(u16::MAX);
+    let [body, footer] = Layout::vertical([Constraint::Min(0), Constraint::Length(footer_height)])
+        .areas(frame.area());
     let [left, right] = Layout::horizontal([Constraint::Percentage(50); 2]).areas(body);
     let claims_height = u16::try_from(claims::CLAIMS.len()).unwrap_or(u16::MAX) + 2;
     let formula = alg
@@ -393,10 +422,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         } else {
             Color::Red
         })),
-        None => Paragraph::new(
-             " Click/Tab: pane │ Ctrl+Y: copy │ Ctrl+S: save │ Ctrl+B: base64 secret │ Ctrl+Z/R: undo/redo │ Ctrl+U: clear to line start │ Ctrl+Q: quit",
-        )
-        .style(Style::new().fg(Color::DarkGray)),
+        None => Paragraph::new(hints).style(Style::new().fg(Color::DarkGray)),
     };
     frame.render_widget(footer_text, footer);
 }

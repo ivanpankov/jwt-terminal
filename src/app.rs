@@ -525,14 +525,14 @@ mod tests {
 
     #[test]
     fn columns_are_aligned() {
-        // drawn_app() uses a 30-row screen; the last row is the footer.
+        // drawn_app() uses a 100x30 screen; the last two rows are the footer.
         let app = drawn_app();
         let area = |focus| app.pane_areas.iter().find(|(f, _)| *f == focus).unwrap().1;
         assert_eq!(area(Focus::Token).top(), area(Focus::Header).top());
-        assert_eq!(area(Focus::Payload).bottom(), 29);
+        assert_eq!(area(Focus::Payload).bottom(), 28);
         // Below the secret, the Verify Signature pane fits its text: two rows
         // of formula at this width, a gap and the status, plus borders.
-        assert_eq!(area(Focus::Secret).bottom() + 6, 29);
+        assert_eq!(area(Focus::Secret).bottom() + 6, 28);
     }
 
     fn long_payload_app() -> App {
@@ -828,6 +828,20 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    #[test]
+    fn footer_shows_every_hint_on_a_narrow_screen() {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 30)).unwrap();
+        let mut app = App::new(None, None, false);
+        terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let footer: String = (28..30)
+            .flat_map(|y| (0..80).map(move |x| buffer[(x, y)].symbol()))
+            .collect();
+        assert!(footer.contains("Click/Tab: pane"));
+        assert!(footer.contains("Ctrl+Q: quit"));
     }
 
     #[test]
